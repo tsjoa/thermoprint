@@ -55,10 +55,29 @@ setting together with its temporary entry for the printer, which is why it is se
 connect rather than once. Measured on BlueZ 5.82 with the adapter in normal dual mode: 4 of 4
 connects failed with `br-connection-profile-unavailable` before, and connects succeed after.
 
-Check from a shell (after the printer has been seen in a scan):
+**Turning the experimental flag on** (one time, if it is not already set):
+
+1. Check the BlueZ version; it must be 5.78 or newer:
+   ```bash
+   bluetoothctl --version
+   ```
+2. Edit `/etc/bluetooth/main.conf` as root and, in the `[General]` section, add or uncomment:
+   ```ini
+   Experimental = true
+   ```
+3. Restart the Bluetooth service (this briefly disconnects all Bluetooth devices):
+   ```bash
+   sudo systemctl restart bluetooth
+   ```
+
+Check from a shell that the property is there (after the printer has been seen in a scan, for
+example `uv run thermoprint discover`; replace the address with your printer's):
 ```bash
 busctl --system get-property org.bluez /org/bluez/hci0/dev_03_0D_7A_D6_5E_B1 org.bluez.Device1 PreferredBearer
 ```
+It prints `s "last-seen"` or `s "le"` when the feature is available, and an error when it is
+not. These three steps are the standard way to enable BlueZ experimental features; on the
+development machine the flag was already set, so they were not exercised there.
 
 For Chrome Web Bluetooth, the Bun CLI, or an older BlueZ, we have two working paths to bypass this:
 1. **The Native LE-Mode Bypass**: Dynamically power down the Bluetooth adapter and turn off its Classic Bluetooth capabilities so BlueZ is forced to operate in strict LE mode. Chrome will then successfully connect natively via LE.
