@@ -94,11 +94,14 @@ export function Editor() {
     // Wait a frame for Konva to re-render without selection handles
     await new Promise((r) => requestAnimationFrame(r));
 
-    // Capture the label region at 1:1 pixel resolution. With a horizontal roll the
-    // label is drawn landscape, so rotate 90° CW to put its width along the feed
-    // direction. With a vertical roll the label is already in feed orientation.
+    // Capture the label region at 1:1 pixel resolution. The local print server
+    // (`thermoprint serve`) takes the label as drawn and handles orientation itself.
+    // For Bluetooth with a horizontal roll the label is drawn landscape, so rotate
+    // 90° CW to put its width along the feed direction; with a vertical roll it is
+    // already in feed orientation.
     const raw = captureLabel(stage, label.widthPx, label.heightPx);
-    const canvas = rollDirection === "vertical" ? raw : rotateCanvas90CW(raw);
+    const rotate = mode === "bluetooth" && rollDirection !== "vertical";
+    const canvas = rotate ? rotateCanvas90CW(raw) : raw;
 
     // Send at the label's natural pixel size — no padding to print head width.
     // The printer handles positioning; padding would 4x the data for narrow labels.
