@@ -45,6 +45,64 @@ async def scan_printers(timeout: float = 5.0, show_all: bool = False) -> List[Di
     return results
 
 
+async def prefer_le_bearer(address: str) -> bool:
+    """Linux/BlueZ only: ask BlueZ to use Bluetooth LE, not Classic, for this device.
+
+    The P15 is dual-mode. BlueZ's Device1.Connect() picks one bearer and, with the default
+    "last-seen" policy, often picks Classic, which fails with
+    `br-connection-profile-unavailable`. Setting the (experimental) Device1.PreferredBearer
+    property to "le" fixes that per device, without root and without touching other devices.
+    It needs BlueZ 5.78+ with `Experimental = true` in /etc/bluetooth/main.conf; where the
+    property is missing this does nothing and returns False (the old workaround then applies:
+    `sudo btmgmt power off && sudo btmgmt bredr off && sudo btmgmt power on`).
+    """
+    import sys
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        from dbus_fast import BusType, Message, MessageType, Variant
+        from dbus_fast.aio import MessageBus
+    except ImportError:
+        return False
+
+    async def set_on_known_devices() -> bool:
+        bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+        try:
+            reply = await bus.call(Message(
+                destination="org.bluez", path="/",
+                interface="org.freedesktop.DBus.ObjectManager", member="GetManagedObjects"))
+            if reply.message_type == MessageType.ERROR:
+                return False
+            done = False
+            for path, interfaces in reply.body[0].items():
+                dev = interfaces.get("org.bluez.Device1")
+                if not dev or "PreferredBearer" not in dev:
+                    continue
+                if str(dev["Address"].value).upper() != address.upper():
+                    continue
+                if dev["PreferredBearer"].value == "le":
+                    done = True
+                    continue
+                result = await bus.call(Message(
+                    destination="org.bluez", path=path,
+                    interface="org.freedesktop.DBus.Properties", member="Set",
+                    signature="ssv", body=["org.bluez.Device1", "PreferredBearer", Variant("s", "le")]))
+                done = done or result.message_type != MessageType.ERROR
+            return done
+        finally:
+            bus.disconnect()
+
+    try:
+        if await set_on_known_devices():
+            return True
+        # BlueZ has no entry for the device yet: let it be discovered once, then retry.
+        from bleak import BleakScanner
+        await BleakScanner.find_device_by_address(address, timeout=8.0)
+        return await set_on_known_devices()
+    except Exception:
+        return False
+
+
 DOTS_PER_MM = 8  # matches the 8 px/mm bitmap scale used elsewhere (203 dpi print head)
 
 
@@ -92,6 +150,7 @@ async def print_bitmap_bleak(
             bytes([0x10, 0xff, 0xf1, 0x45])
         ])
 
+    await prefer_le_bearer(address)
     async with BleakClient(address) as client:
         if not client.is_connected:
             raise RuntimeError(f"Could not connect to BLE device at {address}")
@@ -120,6 +179,7 @@ async def set_shutdown_seconds_bleak(address: str, seconds: int = 0) -> bool:
     ll = seconds & 0xFF
     cmd = bytes([0x10, 0xFF, 0x12, hh, ll])
 
+    await prefer_le_bearer(address)
     async with BleakClient(address) as client:
         if not client.is_connected:
             raise RuntimeError(f"Could not connect to BLE device at {address}")

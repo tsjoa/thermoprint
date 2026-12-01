@@ -39,7 +39,9 @@
 
 ## 🐧 Linux Printing Workarounds
 
-Due to a bug in how Linux (BlueZ) handles dual-mode BLE devices like the P15, connecting requires one of two options:
+Due to a bug in how Linux (BlueZ) handles dual-mode BLE devices like the P15, connecting can fail with `br-connection-profile-unavailable`.
+
+**The Python CLI handles this by itself on recent systems.** Before connecting, `thermoprint` (and `firmware/p15_usb/flash_p15.py`) set BlueZ's per-device `PreferredBearer` to `le`. No root, and other Bluetooth devices are unaffected. It needs BlueZ 5.78+ with `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf`. Chrome Web Bluetooth, the Bun CLI, and older BlueZ still need one of the options below:
 
 **Option 1: Disable BR/EDR (Native Web Bluetooth)**
 Force your adapter into LE-only mode. Chrome Web Bluetooth will then connect flawlessly.

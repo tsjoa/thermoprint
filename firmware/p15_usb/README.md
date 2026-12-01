@@ -112,8 +112,10 @@ accepts USB data and silently discards it.
   power-cycle it, and it will advertise on Bluetooth again so you can reflash. This is how the
   development unit was recovered from an earlier broken build.
 - **Linux refuses to connect with `br-connection-profile-unavailable`.** The printer is
-  dual-mode Bluetooth and BlueZ sometimes tries Classic first. Force LE-only, flash, then
-  restore:
+  dual-mode Bluetooth and BlueZ sometimes tries Classic first. The flasher now tells BlueZ to
+  prefer LE for the printer by itself, which needs BlueZ 5.78 or newer with
+  `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf`. On older setups, force
+  the adapter LE-only, flash, then restore:
 
   ```bash
   sudo btmgmt power off && sudo btmgmt bredr off && sudo btmgmt power on
