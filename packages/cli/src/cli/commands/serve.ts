@@ -3,6 +3,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import sharp from "sharp";
 import { BluepyBleTransport } from "../../transport/bluepy.js";
+import { findUsbPrinter, writeUsbRaw } from "../../transport/usb.js";
 import { processImage, L11Protocol } from "@thermoprint/core";
 import type { DitherMode, RawImageData } from "@thermoprint/core";
 
@@ -31,11 +32,10 @@ async function trimImage(image: RawImageData): Promise<RawImageData> {
   return { data: new Uint8Array(trimBuf), width: info.width, height: info.height };
 }
 
-async function printRaw(
-  address: string,
+async function encodePrintBytes(
   image: RawImageData,
   opts: { density?: number; paperType?: "gap" | "continuous"; dither?: DitherMode; threshold?: number },
-) {
+): Promise<Uint8Array> {
   // Trim whitespace so we send a compact image like newprint_withfeed.py does
   const trimmed = await trimImage(image);
   console.log(chalk.gray(`  Trimmed: ${image.width}x${image.height} -> ${trimmed.width}x${trimmed.height}`));
@@ -51,6 +51,20 @@ async function printRaw(
     paperType: opts.paperType ?? "gap",
   });
 
+  const totalLen = commands.reduce((s, c) => s + c.data.length, 0);
+  const allBytes = new Uint8Array(totalLen);
+  let off = 0;
+  for (const cmd of commands) {
+    allBytes.set(cmd.data, off);
+    off += cmd.data.length;
+  }
+  return allBytes;
+}
+
+async function printRawBle(
+  address: string,
+  allBytes: Uint8Array,
+) {
   const transport = new BluepyBleTransport();
   const conn = await transport.connect({
     id: address,
@@ -64,14 +78,6 @@ async function printRaw(
   const tx = await svc.getCharacteristic("0000ff02-0000-1000-8000-00805f9b34fb");
   if (!tx) throw new Error("TX characteristic ff02 not found");
 
-  const totalLen = commands.reduce((s, c) => s + c.data.length, 0);
-  const allBytes = new Uint8Array(totalLen);
-  let off = 0;
-  for (const cmd of commands) {
-    allBytes.set(cmd.data, off);
-    off += cmd.data.length;
-  }
-
   for (let i = 0; i < allBytes.length; i += CHUNK_SIZE) {
     const chunk = allBytes.subarray(i, Math.min(i + CHUNK_SIZE, allBytes.length));
     await tx.write(chunk, true);
@@ -79,6 +85,22 @@ async function printRaw(
   }
 
   await conn.disconnect();
+}
+
+async function printRawUsb(
+  allBytes: Uint8Array,
+  devicePath?: string,
+) {
+  const dev = findUsbPrinter(devicePath);
+  if (!dev) {
+    throw new Error(
+      devicePath
+        ? `USB printer device not found: ${devicePath}`
+        : "No USB thermal printer found (/dev/usb/lp*)",
+    );
+  }
+  console.log(chalk.gray(`  Sending ${allBytes.length} bytes to ${dev.model} at ${dev.path}`));
+  await writeUsbRaw(dev.path, allBytes);
 }
 
 function readBody(req: http.IncomingMessage): Promise<string> {
@@ -109,8 +131,12 @@ export function registerServeCommands(program: Command): void {
     .command("serve")
     .description("Start a local print proxy server for the web UI")
     .option("-a, --address <mac>", "printer BLE address", "03:0D:7A:D6:5E:B1")
+    .option("-u, --usb", "print to a USB-connected thermal printer (/dev/usb/lp*)")
+    .option("--usb-device <path>", "explicit USB printer device path (implies --usb)")
     .option("--port <port>", "server port", "7654")
     .action(async (opts) => {
+      const useUsb = Boolean(opts.usb || opts.usbDevice);
+      const usbDevice: string | undefined = opts.usbDevice;
       const address: string = opts.address;
       const port = parseInt(opts.port);
       let printing = false;
@@ -130,7 +156,33 @@ export function registerServeCommands(program: Command): void {
         const url = new URL(req.url ?? "/", `http://localhost:${port}`);
 
         if (url.pathname === "/status") {
-          jsonResponse(res, 200, { status: "ready", address, printing });
+          if (useUsb) {
+            const dev = findUsbPrinter(usbDevice);
+            if (!dev) {
+              jsonResponse(res, 503, {
+                status: "disconnected",
+                transport: "usb",
+                error: usbDevice
+                  ? `USB printer not found at ${usbDevice}`
+                  : "No USB thermal printer found (/dev/usb/lp*)",
+                printing,
+              });
+              return;
+            }
+            jsonResponse(res, 200, {
+              status: "ready",
+              transport: "usb",
+              address: `USB (${dev.model} ${dev.path})`,
+              printing,
+            });
+            return;
+          }
+          jsonResponse(res, 200, {
+            status: "ready",
+            transport: "ble",
+            address,
+            printing,
+          });
           return;
         }
 
@@ -163,12 +215,18 @@ export function registerServeCommands(program: Command): void {
 
             console.log(chalk.cyan(`Print job: ${width}x${height}px`));
 
-            await printRaw(address, image, {
+            const allBytes = await encodePrintBytes(image, {
               density: settings?.density,
               paperType: settings?.paperType,
               dither: settings?.ditherMode,
               threshold: settings?.threshold,
             });
+
+            if (useUsb) {
+              await printRawUsb(allBytes, usbDevice);
+            } else {
+              await printRawBle(address, allBytes);
+            }
 
             console.log(chalk.green("Print complete"));
             jsonResponse(res, 200, { status: "success" });
@@ -188,7 +246,18 @@ export function registerServeCommands(program: Command): void {
         console.log(
           chalk.green(`Print proxy running at http://localhost:${port}`),
         );
-        console.log(chalk.gray(`Printer address: ${address}`));
+        if (useUsb) {
+          const dev = findUsbPrinter(usbDevice);
+          console.log(
+            chalk.gray(
+              dev
+                ? `Transport: USB (${dev.model} at ${dev.path})`
+                : `Transport: USB (waiting for ${usbDevice ?? "/dev/usb/lp*"})`,
+            ),
+          );
+        } else {
+          console.log(chalk.gray(`Transport: BLE (${address})`));
+        }
         console.log(chalk.gray("Endpoints:"));
         console.log(chalk.gray("  GET  /status  — server status"));
         console.log(chalk.gray("  POST /print   — send print job"));
