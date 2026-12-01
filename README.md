@@ -67,7 +67,7 @@ Open the web UI, click **Connect printer**, and choose **Local server**.
 **Option 3: Use the ESP32-C3 Wi-Fi BLE Gateway (ESPHome)**
 No Linux Bluetooth setup required. Deploy our custom ESPHome firmware to stream labels over Wi-Fi (Raw TCP Port 9100) or Home Assistant native API with on-demand connection and auto-disconnect.
 *(See [firmware/esp32_printer_gateway/README.md](firmware/esp32_printer_gateway/README.md))*.
-The full label editor can also run as a page in the Home Assistant sidebar that prints through this gateway *(see [packages/ha-card/README.md](packages/ha-card/README.md))*.
+The full label editor can also run as a page in the Home Assistant sidebar that prints through this gateway *(see [Home Assistant](#-home-assistant-label-editor-page--esp32-ble-gateway) below)*.
 
 **Option 4: Print over the USB cable**
 No Bluetooth at all. The P12 does this out of the box. The P15 needs a patched firmware flashed once (over BLE); after that the same commands work.
@@ -75,6 +75,72 @@ No Bluetooth at all. The P12 does this out of the box. The P15 needs a patched f
 uv run thermoprint label --usb "hello"
 ```
 *(See [docs/p15-usb-firmware.md](docs/p15-usb-firmware.md))*.
+---
+
+## 🏠 Home Assistant: Label Editor Page + ESP32 BLE Gateway
+
+Print from Home Assistant on any device (phone, tablet, wall panel) without the
+browser needing Bluetooth. A small home-made **ESP32-C3 gateway** running
+ESPHome sits near the printer, holds the Bluetooth connection, and receives
+print jobs over Wi-Fi through Home Assistant.
+
+```
+ Home Assistant (any browser)  ──Wi-Fi / ESPHome API──▶  ESP32-C3 gateway  ──BLE──▶  P12 / P15
+```
+
+### What you get
+
+| | |
+|---|---|
+| **Label Editor page** | The full web editor as a page in the Home Assistant sidebar: text, QR codes, barcodes, images, shapes, saved label library, themes. Pick a printer the gateway has discovered, then print. |
+| **Lovelace card** | A compact quick-label card for dashboards: text + optional QR code, size presets, density, feed and test-print buttons. |
+| **Printer scanning** | Both scan for nearby printers through the gateway and remember the selected printer. |
+| **No cloud** | Everything stays on your network. The printer is only connected while printing, so phone apps can still use it. |
+
+### The gateway: home-made, ESP32-based, and not just for printers
+
+- **Hardware:** an **ESP32-C3 Super Mini** (a few dollars) with an optional 0.42" OLED for status. USB power, placed within Bluetooth range of the printer.
+- **Firmware:** ESPHome with the custom `l11_ble_printer` component in
+  [`firmware/esp32_printer_gateway/`](firmware/esp32_printer_gateway/README.md).
+  It exposes Home Assistant services (`print_bitmap`, `print_text`,
+  `scan_printers`, `set_target_printer`, `feed_gap`, `print_test_label`) and a
+  raw TCP print port (9100).
+- **It can drive other BLE devices too.** The gateway is a general ESPHome
+  Bluetooth hub, so the same board can run other BLE components alongside the
+  printer. For example,
+  [esp32-c3-BLE-gateway](https://github.com/tsjoa/esp32-c3-BLE-gateway)
+  controls Tuya BLE dual water timers locally, and one ESP32-C3 can run both
+  water timers and the label printer from a single ESPHome config.
+
+### Setup
+
+1. **Flash the gateway** with ESPHome and adopt it in Home Assistant
+   (Settings → Devices & services → ESPHome). See the
+   [gateway README](firmware/esp32_printer_gateway/README.md).
+2. **Install the Label Editor page:**
+   ```bash
+   cd packages/web && bun run build:ha
+   # copy both files to Home Assistant
+   scp dist-ha/thermoprint-panel.* root@<homeassistant>:/config/www/thermoprint/
+   ```
+   Then add to `configuration.yaml` and restart Home Assistant:
+   ```yaml
+   panel_custom:
+     - name: thermoprint-panel
+       sidebar_title: Label Editor
+       sidebar_icon: mdi:printer
+       url_path: label-editor
+       module_url: /local/thermoprint/thermoprint-panel.js?v=1
+       embed_iframe: true
+   ```
+3. **Optional, the dashboard card:** `cd packages/ha-card && bun run build`, then
+   add `dist/label-printer-card.js` as a dashboard resource.
+
+Full instructions, card options and update notes are in
+[packages/ha-card/README.md](packages/ha-card/README.md). One-click installs
+through the Home Assistant Marketplace are planned
+*(see [docs/marketplace-next-steps.md](docs/marketplace-next-steps.md))*.
+
 ---
 
 ## 🪟 Windows (Python CLI)
@@ -163,6 +229,10 @@ thermoprint/
 ### Web Editor (no install needed)
 
 Open **[tomladder.github.io/thermoprint](https://tomladder.github.io/thermoprint/)** in Chrome or Edge, connect your printer via Bluetooth, design a label, and print.
+
+### Home Assistant
+
+Run the same editor as a Home Assistant page that prints through a home-made ESP32 BLE gateway; see [Home Assistant](#-home-assistant-label-editor-page--esp32-ble-gateway).
 
 ### CLI
 
