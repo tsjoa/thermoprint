@@ -308,6 +308,9 @@ bun run packages/cli/src/index.ts --help
 - [Image Pipeline](docs/image-pipeline.md) — grayscale, dithering, bit packing
 - [Adding a Printer](docs/adding-a-printer.md) — how to add a new device profile
 - [Reverse Engineering](REVERSE_ENGINEERING.md) — protocol analysis from the Android app
+- [P15 over USB](docs/p15-usb-firmware.md) — the patched firmware that lets the P15 print over its USB cable
+- [Flashing the P15 USB firmware](firmware/p15_usb/README.md) — compatibility check, flashing, recovery
+- [P15 printing notes](P15-PRINTING.md) — Linux Bluetooth quirks, packet format, USB status
 
 ---
 

@@ -45,7 +45,22 @@ However, its Classic Bluetooth implementation expects a specific endpoint (like 
 
 Because of this built-in OS mechanism, Chrome Web Bluetooth will perpetually fail unless you force BlueZ into LE mode, or bypass BlueZ entirely.
 
-We have two working paths to bypass this:
+**Python CLI (bleak): handled automatically on recent systems.** BlueZ 5.78+ exposes an
+experimental per-device property, `org.bluez.Device1.PreferredBearer`. Its default,
+`last-seen`, is what makes BlueZ pick Classic for the P15. `thermoprint_ble.py`
+(`prefer_le_bearer()`) and `firmware/p15_usb/flash_p15.py` set it to `le` before every connect,
+which needs no root and affects no other device. Requirements: BlueZ 5.78 or newer and
+`Experimental = true` under `[General]` in `/etc/bluetooth/main.conf`. BlueZ forgets the
+setting together with its temporary entry for the printer, which is why it is set on every
+connect rather than once. Measured on BlueZ 5.82 with the adapter in normal dual mode: 4 of 4
+connects failed with `br-connection-profile-unavailable` before, and connects succeed after.
+
+Check from a shell (after the printer has been seen in a scan):
+```bash
+busctl --system get-property org.bluez /org/bluez/hci0/dev_03_0D_7A_D6_5E_B1 org.bluez.Device1 PreferredBearer
+```
+
+For Chrome Web Bluetooth, the Bun CLI, or an older BlueZ, we have two working paths to bypass this:
 1. **The Native LE-Mode Bypass**: Dynamically power down the Bluetooth adapter and turn off its Classic Bluetooth capabilities so BlueZ is forced to operate in strict LE mode. Chrome will then successfully connect natively via LE.
 2. **The bluepy-helper Proxy**: Use a local node proxy server wrapping `bluepy-helper` which opens raw HCI LE sockets directly on the hardware, sidestepping BlueZ's profile manager entirely.
 

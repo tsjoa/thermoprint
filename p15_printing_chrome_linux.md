@@ -4,6 +4,8 @@ The **Pristar / Marklife P15** is a dual-mode Bluetooth device (supporting both 
 
 Due to how the Linux Bluetooth stack (**BlueZ**) handles dual-mode devices, Chrome's Native Web Bluetooth will attempt a Classic connection by default and fail with `br-connection-profile-unavailable`.
 
+This page is about **Chrome**. The Python CLI (`thermoprint label ...`) no longer needs either method on BlueZ 5.78+ with `Experimental = true`: it tells BlueZ to prefer LE for the printer by itself (see "The Dual-Mode BlueZ Bug" in [P15-PRINTING.md](P15-PRINTING.md)).
+
 Here are the two proven methods to connect and print seamlessly on Linux.
 
 ---
