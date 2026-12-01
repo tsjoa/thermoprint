@@ -15,7 +15,32 @@ from aioesphomeapi import APIClient
 CONFIG_FILE = Path(__file__).parent / "calibration.json"
 DEFAULT_GATEWAY = "192.168.20.18"
 DEFAULT_PORT = 6053
-DEFAULT_PSK = "iY3Kssct4ASmO9MGWVY0L32HnwUXjO6ujW8ETa8vbc8="
+GATEWAY_SECRETS = Path(__file__).parent / "firmware" / "esp32_printer_gateway" / "secrets.yaml"
+PSK_ENV = "THERMOPRINT_GATEWAY_PSK"
+
+
+def resolve_psk(cli_psk: str | None) -> str:
+    """The gateway's ESPHome API encryption key.
+
+    Taken from --psk, else the THERMOPRINT_GATEWAY_PSK environment variable,
+    else `api_encryption_key` in the gateway firmware's (gitignored) secrets.yaml.
+    Never hard-code it here: this file is committed.
+    """
+    if cli_psk:
+        return cli_psk
+    if os.environ.get(PSK_ENV):
+        return os.environ[PSK_ENV]
+    try:
+        for line in GATEWAY_SECRETS.read_text().splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip() == "api_encryption_key":
+                return value.split("#", 1)[0].strip().strip("\"'")
+    except OSError:
+        pass
+    sys.exit(
+        f"No gateway encryption key: pass --psk, set {PSK_ENV}, "
+        f"or add api_encryption_key to {GATEWAY_SECRETS}"
+    )
 
 
 def load_calibration():
@@ -52,14 +77,14 @@ def save_calibration(physical_mm: float):
     return data
 
 
-async def run_ruler_print(gateway_ip: str, max_mm: float = 50.0):
+async def run_ruler_print(gateway_ip: str, psk: str, max_mm: float = 50.0):
     """Sends 5cm (50mm) calibration ruler print job within P15 buffer limits."""
 
     client = APIClient(
         address=gateway_ip,
         port=DEFAULT_PORT,
         password="",
-        noise_psk=DEFAULT_PSK
+        noise_psk=psk
     )
     print(f"Connecting to ESP32 Gateway at {gateway_ip}...")
     await client.connect(login=True)
@@ -74,7 +99,7 @@ async def run_ruler_print(gateway_ip: str, max_mm: float = 50.0):
     await asyncio.sleep(10.0)
     await client.disconnect()
 
-async def run_confirmation_print(gateway_ip: str, printable_mm: float, physical_mm: float):
+async def run_confirmation_print(gateway_ip: str, psk: str, printable_mm: float, physical_mm: float):
     """Prints confirmation label using newly calibrated width."""
     from aioesphomeapi import APIClient
 
@@ -82,7 +107,7 @@ async def run_confirmation_print(gateway_ip: str, printable_mm: float, physical_
         address=gateway_ip,
         port=DEFAULT_PORT,
         password="",
-        noise_psk=DEFAULT_PSK
+        noise_psk=psk
     )
     await client.connect(login=True)
     _, services = await client.list_entities_services()
@@ -102,6 +127,7 @@ async def run_confirmation_print(gateway_ip: str, printable_mm: float, physical_
 def main():
     parser = argparse.ArgumentParser(description="Deterministic Roll Calibration for BLE Thermal Printers")
     parser.add_argument("--gateway", default=DEFAULT_GATEWAY, help="ESP32 Gateway IP address (default: 192.168.20.18)")
+    parser.add_argument("--psk", help=f"Gateway API encryption key (default: ${PSK_ENV} or the gateway's secrets.yaml)")
     parser.add_argument("--span-mm", type=float, default=50.0, help="Ruler length in mm (default: 50mm / 5cm)")
     parser.add_argument("--show", action="store_true", help="Show current saved calibration and exit")
     parser.add_argument("--set-mm", type=float, help="Manually set physical roll length in mm without printing ruler")
@@ -126,7 +152,7 @@ def main():
     print("        The printer will automatically halt at the gap.\n")
 
     try:
-        asyncio.run(run_ruler_print(args.gateway, max_mm=args.span_mm))
+        asyncio.run(run_ruler_print(args.gateway, resolve_psk(args.psk), max_mm=args.span_mm))
     except Exception as e:
         print(f"Error printing calibration ruler: {e}", file=sys.stderr)
         sys.exit(1)
@@ -165,7 +191,7 @@ def main():
 
     confirm = input("Would you like to print a confirmation test label now? (y/n): ").strip().lower()
     if confirm in ("y", "yes", ""):
-        asyncio.run(run_confirmation_print(args.gateway, cal["printable_width_mm"], cal["physical_length_mm"]))
+        asyncio.run(run_confirmation_print(args.gateway, resolve_psk(args.psk), cal["printable_width_mm"], cal["physical_length_mm"]))
         print("Confirmation test printed!")
 
 

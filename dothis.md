@@ -18,12 +18,20 @@ This guide explains how to use all the tools and features developed for the **Pr
 
 You can send print commands directly from any machine on your network using `aioesphomeapi`:
 
+The snippets read the gateway's API encryption key from `THERMOPRINT_GATEWAY_PSK`.
+Set it from the gateway firmware's (gitignored) `secrets.yaml` first; never paste the key into this file:
+
+```bash
+export THERMOPRINT_GATEWAY_PSK=$(sed -n 's/^api_encryption_key: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p' firmware/esp32_printer_gateway/secrets.yaml)
+```
+
 ### A. Print Text (Auto-Scaling 1–3 Lines)
 The gateway automatically scales font size and centers text horizontally and vertically for 1, 2, or 3 lines:
 
 ```bash
 uv run --with aioesphomeapi python3 -c '
 import asyncio
+import os
 from aioesphomeapi import APIClient
 
 async def print_label(text):
@@ -31,7 +39,7 @@ async def print_label(text):
         address="192.168.20.18",
         port=6053,
         password="",
-        noise_psk="iY3Kssct4ASmO9MGWVY0L32HnwUXjO6ujW8ETa8vbc8="
+        noise_psk=os.environ["THERMOPRINT_GATEWAY_PSK"]
     )
     await client.connect(login=True)
     _, services = await client.list_entities_services()
@@ -112,10 +120,11 @@ To batch print multiple numbered labels in a row without drift:
 ```bash
 uv run --with aioesphomeapi python3 -c '
 import asyncio
+import os
 from aioesphomeapi import APIClient
 
 async def batch():
-    client = APIClient(address="192.168.20.18", port=6053, password="", noise_psk="iY3Kssct4ASmO9MGWVY0L32HnwUXjO6ujW8ETa8vbc8=")
+    client = APIClient(address="192.168.20.18", port=6053, password="", noise_psk=os.environ["THERMOPRINT_GATEWAY_PSK"])
     await client.connect(login=True)
     _, services = await client.list_entities_services()
     svc = next(s for s in services if s.name == "print_text")
@@ -183,11 +192,11 @@ You can advance the paper to the next gap or trigger a test label without typing
 
 * **Trigger Test Label**:
   ```bash
-  uv run --with aioesphomeapi python3 -c 'import asyncio; from aioesphomeapi import APIClient; c=APIClient(address="192.168.20.18", port=6053, password="", noise_psk="iY3Kssct4ASmO9MGWVY0L32HnwUXjO6ujW8ETa8vbc8="); asyncio.run(c.connect(login=True)); asyncio.run(c.execute_service(next(s for s in c.list_entities_services()[1] if s.name=="print_test_label"), {})); asyncio.run(c.disconnect())'
+  uv run --with aioesphomeapi python3 -c 'import asyncio, os; from aioesphomeapi import APIClient; c=APIClient(address="192.168.20.18", port=6053, password="", noise_psk=os.environ["THERMOPRINT_GATEWAY_PSK"]); asyncio.run(c.connect(login=True)); asyncio.run(c.execute_service(next(s for s in c.list_entities_services()[1] if s.name=="print_test_label"), {})); asyncio.run(c.disconnect())'
   ```
 * **Advance to Next Gap**:
   ```bash
-  uv run --with aioesphomeapi python3 -c 'import asyncio; from aioesphomeapi import APIClient; c=APIClient(address="192.168.20.18", port=6053, password="", noise_psk="iY3Kssct4ASmO9MGWVY0L32HnwUXjO6ujW8ETa8vbc8="); asyncio.run(c.connect(login=True)); asyncio.run(c.execute_service(next(s for s in c.list_entities_services()[1] if s.name=="feed_gap"), {})); asyncio.run(c.disconnect())'
+  uv run --with aioesphomeapi python3 -c 'import asyncio, os; from aioesphomeapi import APIClient; c=APIClient(address="192.168.20.18", port=6053, password="", noise_psk=os.environ["THERMOPRINT_GATEWAY_PSK"]); asyncio.run(c.connect(login=True)); asyncio.run(c.execute_service(next(s for s in c.list_entities_services()[1] if s.name=="feed_gap"), {})); asyncio.run(c.disconnect())'
   ```
 * **Physical Hardware**: Tap the **BOOT button (GPIO9)** on the ESP32-C3 board to trigger a test label.
 
