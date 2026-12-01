@@ -28,10 +28,13 @@ export type {
 } from "./protocol/types.js";
 export { registerProtocol, getProtocol } from "./protocol/registry.js";
 export { L11Protocol } from "./protocol/l11/protocol.js";
+export { X2Protocol } from "./protocol/x2/protocol.js";
 
 // Device types & registry (for adding new printer models)
 export type {
   DeviceProfile,
+  DeviceLabelConfig,
+  LabelSizePreset,
   PrintOptions,
   PrinterStatus,
   PrinterEventMap,
@@ -55,6 +58,17 @@ export {
   packBits,
 } from "./image/pipeline.js";
 export type { ProcessImageOptions, DitherMode } from "./image/pipeline.js";
+
+// Debug logging
+export {
+  debugLog,
+  getDebugLog,
+  getDebugLogVersion,
+  clearDebugLog,
+  onDebugLogChange,
+  exportDebugLog,
+} from "./debug-log.js";
+export type { DebugEntry } from "./debug-log.js";
 
 // Unit conversion
 export { PX_PER_MM, mmToPx, pxToMm } from "./utils/px-mm.js";

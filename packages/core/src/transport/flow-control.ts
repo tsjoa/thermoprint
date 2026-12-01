@@ -1,102 +1,118 @@
 import type { BleCharacteristic } from "./types.js";
 import type { FlowControlOptions } from "../device/types.js";
-import { ThermoprintError, ErrorCode } from "../errors.js";
+import { debugLog } from "../debug-log.js";
 
 const DEFAULT_OPTIONS: FlowControlOptions = {
-  initialCredits: 4,
   starvationTimeoutMs: 1000,
-  timerIntervalMs: 30,
+  packetDelayMs: 0,
 };
 
 export class FlowController {
-  private credits: number;
+  private credits: number = 0;
   private readonly options: FlowControlOptions;
   private lastCreditTime: number = Date.now();
+  private sendStartTime: number = 0;
+  private packetsSent: number = 0;
+  private loggedNoCredits: boolean = false;
+  private packetSize: number;
   private readonly hasCxControl: boolean;
 
   constructor(
     private readonly tx: BleCharacteristic,
-    private readonly packetSize: number,
+    packetSize: number,
     options?: Partial<FlowControlOptions>,
     hasCxControl: boolean = true,
   ) {
+    this.packetSize = packetSize;
     this.options = { ...DEFAULT_OPTIONS, ...options };
-    this.credits = this.options.initialCredits;
     this.hasCxControl = hasCxControl;
+  }
+
+  setPacketSize(size: number): void {
+    this.packetSize = size;
   }
 
   grantCredits(count: number): void {
     this.credits += count;
     this.lastCreditTime = Date.now();
+    this.loggedNoCredits = false;
+    debugLog("FC", `+${count} credits, total=${this.credits}, @${Date.now() - this.sendStartTime}ms`);
   }
 
   /**
    * Send data through the BLE characteristic with credit-based flow control.
-   * Chunks data into packets and waits for credits before each send.
+   *
+   * Matches the official Marklife app exactly: a periodic timer fires at a
+   * fixed interval (e.g. 30ms for P15). On each tick, exactly ONE packet is
+   * sent if credits are available. This pacing is critical — sending faster
+   * overwhelms the printer's BLE stack and it stops granting credits.
+   *
+   * If credits have been exhausted for longer than the starvation timeout,
+   * one credit is forced unconditionally (matching the official app's recovery).
    */
   async send(
     data: Uint8Array,
     onProgress?: (bytesSent: number) => void,
   ): Promise<void> {
     let offset = 0;
+    this.sendStartTime = Date.now();
+    this.lastCreditTime = Date.now();
+    this.packetsSent = 0;
+    this.loggedNoCredits = false;
+    debugLog("TX", `sending ${data.length}B in ${Math.ceil(data.length / this.packetSize)} packets, credits=${this.credits}`);
 
-    while (offset < data.length) {
-      if (this.hasCxControl) {
-        await this.waitForCredit();
-      } else if (offset > 0) {
-        // No CX characteristic: use timed pacing between packets (like simple BLE printers)
-        await new Promise((resolve) => setTimeout(resolve, this.options.timerIntervalMs));
-      }
-
-      const remaining = data.length - offset;
-      const chunkSize = Math.min(remaining, this.packetSize);
-      const chunk = data.subarray(offset, offset + chunkSize);
-
-      await this.tx.write(chunk, true); // withoutResponse = true
-      if (this.hasCxControl) this.credits--;
-      offset += chunkSize;
-
-      onProgress?.(offset);
-    }
-  }
-
-  private async waitForCredit(): Promise<void> {
-    if (this.credits > 0) return;
-
-    const { starvationTimeoutMs, timerIntervalMs } = this.options;
+    const { packetDelayMs, starvationTimeoutMs } = this.options;
+    const tickMs = packetDelayMs > 0 ? packetDelayMs : 30;
 
     return new Promise<void>((resolve, reject) => {
-      const startTime = Date.now();
+      const tick = async () => {
+        try {
+          if (offset >= data.length) {
+            resolve();
+            return;
+          }
 
-      const check = () => {
-        if (this.credits > 0) {
-          resolve();
-          return;
+          // Starvation recovery
+          if (this.hasCxControl && this.credits <= 0 && Date.now() - this.lastCreditTime >= starvationTimeoutMs) {
+            debugLog("FC", `starvation recovery, forcing 1 credit`);
+            this.credits = 1;
+            this.lastCreditTime = Date.now();
+          }
+
+          // Send exactly one packet per tick (matching official app pacing)
+          // Without a CX characteristic no credits are ever granted: pace purely by the tick timer.
+          if (!this.hasCxControl || this.credits > 0) {
+            const remaining = data.length - offset;
+            const chunkSize = Math.min(remaining, this.packetSize);
+            const chunk = data.subarray(offset, offset + chunkSize);
+
+            await this.tx.write(chunk, true); // withoutResponse = true
+            if (this.hasCxControl) this.credits--;
+            this.packetsSent++;
+            offset += chunkSize;
+
+            debugLog("TX", `pkt#${this.packetsSent} ${chunkSize}B sent=${offset}/${data.length} credits=${this.credits} @${Date.now() - this.sendStartTime}ms`);
+
+            onProgress?.(offset);
+
+            if (offset >= data.length) {
+              debugLog("TX", `done in ${Date.now() - this.sendStartTime}ms`);
+              resolve();
+              return;
+            }
+          } else if (!this.loggedNoCredits) {
+            this.loggedNoCredits = true;
+            debugLog("FC", `no credits @${Date.now() - this.sendStartTime}ms, pkt#${this.packetsSent}, starvation in ${starvationTimeoutMs - (Date.now() - this.lastCreditTime)}ms`);
+          }
+
+          setTimeout(tick, tickMs);
+        } catch (err) {
+          reject(err);
         }
-
-        // Starvation recovery: force 1 credit after timeout
-        if (Date.now() - this.lastCreditTime >= starvationTimeoutMs) {
-          this.credits = 1;
-          this.lastCreditTime = Date.now();
-          resolve();
-          return;
-        }
-
-        // Hard timeout: 10x starvation timeout
-        if (Date.now() - startTime >= starvationTimeoutMs * 10) {
-          reject(
-            new ThermoprintError(
-              ErrorCode.FLOW_CONTROL_TIMEOUT,
-              "Flow control timeout: no credits received",
-            ),
-          );
-          return;
-        }
-
-        setTimeout(check, timerIntervalMs);
       };
 
-      setTimeout(check, timerIntervalMs);
+      // First tick fires immediately (credits are pre-loaded)
+      tick();
     });
   }
 

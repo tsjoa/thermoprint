@@ -22,14 +22,18 @@ export class L11Protocol implements PrinterProtocol {
     image: ImageBitmap1bpp,
     options: PrintSequenceOptions = {},
   ): PrintCommand[] {
-    const { density, paperType = "gap" } = options;
+    const { density, densityCommand = "density", paperType = "gap" } = options;
     const commands: PrintCommand[] = [];
 
     // Status query first (matches newprint_withfeed.py packet 1)
     commands.push(cmd.getStatus());
 
     if (density !== undefined) {
-      commands.push(cmd.setDensity(density));
+      commands.push(
+        densityCommand === "thickness"
+          ? cmd.setThickness(density)
+          : cmd.setDensity(density),
+      );
     }
 
     // Wakeup (15 zeros) + enable, then bitmap data
@@ -60,10 +64,32 @@ export class L11Protocol implements PrinterProtocol {
     return cmd.getBattery();
   }
 
+  buildModelQuery(): PrintCommand {
+    return cmd.getModel();
+  }
+
+  buildInfoQuery(type: "firmware" | "serial" | "mac" | "bt-version" | "bt-name" | "speed"): PrintCommand {
+    switch (type) {
+      case "firmware": return cmd.getFirmware();
+      case "serial": return cmd.getSerial();
+      case "mac": return cmd.getMac();
+      case "bt-version": return cmd.getBtVersion();
+      case "bt-name": return cmd.getBtName();
+      case "speed": return cmd.getSpeed();
+    }
+  }
+
   parseResponse(data: Uint8Array): PrinterResponse | null {
-    if (data.length < 2) return null;
+    if (data.length < 1) return null;
 
     const first = data[0];
+
+    // Print success: 0xAA, 0x4F ('O'), 0x4B ('K') — can be a single byte
+    if (first === 0xaa || first === 0x4f || first === 0x4b) {
+      return { type: "success", raw: data };
+    }
+
+    if (data.length < 2) return null;
     const second = data[1];
 
     // Credit grant: [0x01, count]
@@ -85,11 +111,6 @@ export class L11Protocol implements PrinterProtocol {
         raw: data,
         value: status ?? `unknown_${second.toString(16)}`,
       };
-    }
-
-    // Print success: 0xAA, 0x4F ('O'), 0x4B ('K')
-    if (first === 0xaa || first === 0x4f || first === 0x4b) {
-      return { type: "success", raw: data };
     }
 
     return null;

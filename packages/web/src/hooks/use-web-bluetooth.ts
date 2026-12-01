@@ -1,7 +1,7 @@
 import { useCallback } from "react";
-import { Printer, type BlePeripheral } from "@thermoprint/core";
+import { Printer, findDeviceByName, type BlePeripheral } from "@thermoprint/core";
 import { WebBluetoothTransport } from "../transport/web-bluetooth.ts";
-import { usePrinterStore } from "../store/printer-store.ts";
+import { usePrinterStore, applyModelDefaults } from "../store/printer-store.ts";
 
 // Module-level singletons so all callers share the same transport + printer instance
 const transport = new WebBluetoothTransport();
@@ -43,14 +43,54 @@ export function useWebBluetooth() {
         store.getState().setPrintProgress(p);
       });
 
+      printer.on("status", (s) => {
+        store.setState({ printerStatus: s.status });
+      });
+
       store.getState().setConnected(true);
       store.getState().setConnecting(false);
+
+      const profile = findDeviceByName(peripheral.name);
+      if (profile) {
+        store.getState().setModelId(profile.modelId);
+        store.setState({ autoDetectedModelId: profile.modelId });
+        applyModelDefaults(profile.modelId);
+      }
 
       try {
         const battery = await printer.getBattery();
         store.getState().setBattery(battery);
-      } catch {
-        // Non-critical
+      } catch (err) {
+        console.warn("[thermoprint] battery query failed:", err);
+      }
+
+      try {
+        const model = await printer.getModel();
+        if (model) {
+          store.setState({ deviceModel: model });
+        }
+      } catch (err) {
+        console.warn("[thermoprint] model query failed:", err);
+      }
+
+      // Query device info — non-critical, skip any that fail or if a print starts
+      const infoQueries = [
+        ["firmware", "firmware"],
+        ["serial", "serial"],
+      ] as const;
+      for (const [key, type] of infoQueries) {
+        try {
+          if (printer.isPrinting) break;
+          const val = await printer.getInfo(type as "firmware" | "serial" | "mac" | "bt-version" | "bt-name" | "speed");
+          if (val) {
+            store.setState((s) => ({
+              deviceInfo: { ...s.deviceInfo, [key]: val },
+            }));
+          }
+        } catch {
+          // Non-critical — stop querying on first failure (printer may not support it)
+          break;
+        }
       }
     } catch (err) {
       store.getState().setError(err instanceof Error ? err.message : "Connection failed");
