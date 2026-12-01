@@ -1,11 +1,13 @@
 import { useEffect, useCallback, useRef } from "react";
-import { Bluetooth, X, Check, Server } from "lucide-react";
+import { Bluetooth, X, Check, Server, Home } from "lucide-react";
 import { useEditorV2Store } from "../../store/editor-store.ts";
 import { usePrinterStore } from "../../store/printer-store.ts";
 import { useWebBluetooth } from "../../hooks/use-web-bluetooth.ts";
 import { getDevice } from "@thermoprint/core";
 import { mmToPx } from "../../utils/px-mm.ts";
 import { proxyStatus } from "../../transport/proxy.ts";
+import { useHaStore } from "../../store/ha-store.ts";
+import { GatewayPicker } from "./gateway-picker.tsx";
 
 type Step = "idle" | "scanning" | "pairing" | "connected" | "error";
 
@@ -32,6 +34,9 @@ export function ConnectFlow() {
   const battery = usePrinterStore((s) => s.battery);
   const error = usePrinterStore((s) => s.error);
   const mode = usePrinterStore((s) => s.connectionMode);
+  // Running as a Home Assistant panel: the ESPHome BLE gateway is available
+  const inHa = useHaStore((s) => s.hass !== null);
+  const gatewayMode = inHa && mode === "gateway";
 
   // Sync printer store → editorV2Store (connection + device profile defaults)
   useEffect(() => {
@@ -122,6 +127,8 @@ export function ConnectFlow() {
     } catch {
       // User cancelled the native picker — close the whole flow
       setFlow({ open: false, step: "idle" });
+      // In Home Assistant, offer the gateway again next time
+      if (useHaStore.getState().hass) usePrinterStore.getState().setConnectionMode("gateway");
     }
   }, [scan, connect]);
 
@@ -159,8 +166,10 @@ export function ConnectFlow() {
 
     if (open && step === "idle" && !didAutoScan.current) {
       didAutoScan.current = true;
-      if (usePrinterStore.getState().connectionMode === "proxy") handleProxyConnect();
-      else handleScan();
+      const current = usePrinterStore.getState().connectionMode;
+      // Gateway mode shows its printer list instead of starting anything
+      if (current === "proxy") handleProxyConnect();
+      else if (current === "bluetooth") handleScan();
     }
   }, [open, step, handleScan, handleProxyConnect]);
 
@@ -183,7 +192,11 @@ export function ConnectFlow() {
         <div className="flex items-start justify-between px-5 pt-5 pb-3">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-lg bg-accent/10 border border-accent/20 flex items-center justify-center shrink-0">
-              <Bluetooth size={18} className="text-accent" />
+              {gatewayMode ? (
+                <Home size={18} className="text-accent" />
+              ) : (
+                <Bluetooth size={18} className="text-accent" />
+              )}
             </div>
             <div>
               <div className="text-ui-lg font-semibold text-ink-50">
@@ -191,7 +204,9 @@ export function ConnectFlow() {
               </div>
               <div className="text-ui-sm text-ink-400 mt-0.5">
                 {step === "idle" &&
-                  "Pair a thermal printer over Bluetooth to start printing."}
+                  (gatewayMode
+                    ? "Pick a printer the Home Assistant BLE gateway can reach."
+                    : "Pair a thermal printer over Bluetooth to start printing.")}
                 {step === "scanning" &&
                   "Select your printer from the browser's Bluetooth picker…"}
                 {step === "pairing" &&
@@ -211,8 +226,11 @@ export function ConnectFlow() {
           </button>
         </div>
 
+        {/* Body: Idle, Home Assistant gateway */}
+        {step === "idle" && gatewayMode && <GatewayPicker />}
+
         {/* Body: Idle */}
-        {step === "idle" && (
+        {step === "idle" && !gatewayMode && (
           <div className="px-5 pb-4">
             <div className="rounded-lg border border-white/5 bg-ink-800/50 p-4">
               <div className="text-ui-sm text-ink-400 font-mono uppercase tracking-wider mb-3">
@@ -242,6 +260,15 @@ export function ConnectFlow() {
                 Chrome, Edge, or Opera.
               </div>
               <div className="flex items-center gap-2">
+              {inHa && (
+                <button
+                  onClick={() => usePrinterStore.getState().setConnectionMode("gateway")}
+                  className="flex items-center gap-2 h-9 px-4 rounded-md bg-ink-800 border border-white/5 text-ink-200 text-ui-base hover:bg-ink-750"
+                >
+                  <Home size={15} />
+                  HA gateway
+                </button>
+              )}
               <button
                 onClick={handleProxyConnect}
                 className="flex items-center gap-2 h-9 px-4 rounded-md bg-ink-800 border border-white/5 text-ink-200 text-ui-base hover:bg-ink-750"
@@ -347,6 +374,19 @@ export function ConnectFlow() {
               </div>
             </div>
             <div className="mt-4 flex justify-end gap-2">
+              {inHa && (
+                <button
+                  onClick={() => {
+                    usePrinterStore.getState().setConnectionMode("gateway");
+                    usePrinterStore.getState().setError(null);
+                    setFlow({ step: "idle" });
+                  }}
+                  className="flex items-center gap-2 h-8 px-4 rounded-md bg-ink-800 border border-white/5 text-ink-200 text-ui-base hover:bg-ink-750"
+                >
+                  <Home size={14} />
+                  Use HA gateway
+                </button>
+              )}
               <button
                 onClick={mode === "proxy" ? handleScan : handleProxyConnect}
                 className="flex items-center gap-2 h-8 px-4 rounded-md bg-ink-800 border border-white/5 text-ink-200 text-ui-base hover:bg-ink-750"
@@ -368,9 +408,27 @@ export function ConnectFlow() {
         {step !== "connected" && (
           <div className="flex items-center justify-between px-5 h-9 border-t border-white/5 bg-ink-900/50">
             <div className="flex items-center gap-3 text-ui-xs text-ink-500">
-              <span className="flex items-center gap-1.5">
-                <Bluetooth size={10} /> Web Bluetooth
-              </span>
+              {gatewayMode ? (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <Home size={10} /> ESPHome BLE gateway
+                  </span>
+                  {step === "idle" && (
+                    <>
+                      <button onClick={handleScan} className="hover:text-ink-100">
+                        Use Web Bluetooth
+                      </button>
+                      <button onClick={handleProxyConnect} className="hover:text-ink-100">
+                        Use local server
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <span className="flex items-center gap-1.5">
+                  <Bluetooth size={10} /> Web Bluetooth
+                </span>
+              )}
             </div>
             <button
               onClick={close}

@@ -7,6 +7,7 @@
     "build": "bun build src/label-printer-card.ts --outfile dist/label-printer-card.js --minify"
   },
   "dependencies": {
+    "@thermoprint/core": "workspace:*",
     "qrcode": "^1.5.4"
   }
 }

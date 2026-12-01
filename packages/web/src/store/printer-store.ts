@@ -5,7 +5,8 @@ import type { PrintSettings } from "./types.ts";
 import { useEditorStore } from "./editor-store.ts";
 import { mmToPx } from "../utils/px-mm.ts";
 
-export type ConnectionMode = "bluetooth" | "proxy";
+/** bluetooth: Web Bluetooth; proxy: local `thermoprint serve`; gateway: ESPHome BLE gateway via Home Assistant */
+export type ConnectionMode = "bluetooth" | "proxy" | "gateway";
 
 interface PrinterState {
   connectionMode: ConnectionMode;
@@ -18,6 +19,8 @@ interface PrinterState {
   battery: number;
   printProgress: { bytesSent: number; totalBytes: number } | null;
   error: string | null;
+  /** Last print failure, shown by PrintErrorToast. */
+  printError: string | null;
 
   modelId: string | null;
   autoDetectedModelId: string | null;
@@ -44,6 +47,7 @@ interface PrinterState {
   setBattery: (b: number) => void;
   setPrintProgress: (p: { bytesSent: number; totalBytes: number } | null) => void;
   setError: (e: string | null) => void;
+  setPrintError: (e: string | null) => void;
   setModelId: (id: string | null) => void;
   updateSettings: (patch: Partial<PrintSettings>) => void;
 }
@@ -74,6 +78,7 @@ export const usePrinterStore = create<PrinterState>((set) => ({
   battery: -1,
   printProgress: null,
   error: null,
+  printError: null,
 
   modelId: null,
   autoDetectedModelId: null,
@@ -106,6 +111,7 @@ export const usePrinterStore = create<PrinterState>((set) => ({
   setBattery: (battery) => set({ battery }),
   setPrintProgress: (printProgress) => set({ printProgress }),
   setError: (error) => set({ error }),
+  setPrintError: (printError) => set({ printError }),
   setModelId: (modelId) => set({ modelId }),
   updateSettings: (patch) =>
     set((s) => ({ settings: { ...s.settings, ...patch } })),

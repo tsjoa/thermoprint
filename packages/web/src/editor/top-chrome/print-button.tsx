@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Printer, ChevronDown, X, Plus, Minus } from "lucide-react";
 import { useEditorV2Store } from "../../store/editor-store.ts";
+import { reportPrintError } from "../../lib/print-error.ts";
 
 function MiniRow({ label, value }: { label: string; value: string }) {
   return (
@@ -78,6 +79,7 @@ export function PrintButton({ onPrint }: PrintButtonProps) {
     } catch (err) {
       console.error("Print failed:", err);
       useEditorV2Store.getState().endPrint();
+      reportPrintError(err);
     }
   }, [copies, onPrint, printer.connected]);
 

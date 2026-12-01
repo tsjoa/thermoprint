@@ -63,3 +63,65 @@ default_paper: gap
 | `default_height` | number | `12.0` | Default printable height in mm |
 | `default_density`| number | `3` | Default burn density (1=light, 3=normal, 5=dark) |
 | `default_paper` | string | `gap` | Default paper mode (`gap` or `continuous`) |
+
+---
+
+## 🖌️ Full Label Editor as a Home Assistant Page
+
+The full label editor from `packages/web` (multiple text, barcode, QR, image and
+shape elements, a saved label library, themes) can also run as its own page in
+the Home Assistant sidebar. It prints through the same ESPHome BLE gateway
+services as this card, so the card keeps working alongside it.
+
+### 1. Build
+
+```bash
+cd packages/web
+bun run build:ha
+```
+
+This writes `dist-ha/thermoprint-panel.js` and `dist-ha/thermoprint-panel.css`.
+Both files must sit in the same folder.
+
+### 2. Copy to Home Assistant
+
+```bash
+ssh root@<homeassistant_ip> mkdir -p /config/www/thermoprint
+scp packages/web/dist-ha/* root@<homeassistant_ip>:/config/www/thermoprint/
+```
+
+### 3. Register the panel
+
+Add this to `configuration.yaml` and restart Home Assistant:
+
+```yaml
+panel_custom:
+  - name: thermoprint-panel
+    sidebar_title: Label Editor
+    sidebar_icon: mdi:printer
+    url_path: label-editor
+    module_url: /local/thermoprint/thermoprint-panel.js
+    embed_iframe: true
+```
+
+`embed_iframe: true` is required: it keeps the editor's styles from leaking
+into the rest of Home Assistant.
+
+### Using it
+
+- Open **Label Editor** in the sidebar and click **Connect printer**. The dialog
+  lists printers from the gateway's last scan (plus the P12/P15 fallbacks and
+  your last-used printer). Use **Scan** to rescan, or type a MAC address.
+- Choosing a printer calls `set_target_printer`; **Print** sends the label with
+  `print_bitmap`. Copies are sent as one service call each.
+- The selected printer is shared with this card (same browser storage key).
+- Web Bluetooth and the local print server are still available from the
+  connect dialog footer.
+- Labels saved in the editor's library are stored in the browser, so they only
+  appear on the device where you saved them.
+
+### Updating
+
+After rebuilding and copying the files again, Home Assistant may serve the old
+cached copy. Bump a query string on `module_url` (e.g.
+`/local/thermoprint/thermoprint-panel.js?v=2`), restart, and hard-reload the page.

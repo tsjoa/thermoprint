@@ -5,6 +5,15 @@
  */
 
 import QRCode from "qrcode";
+import {
+  FALLBACK_PRINTERS,
+  bytesToBase64,
+  getDiscoveredPrinters,
+  getGatewayIp,
+  packGatewayColumns,
+  resolveGatewayPrefix,
+  thresholdRgba,
+} from "@thermoprint/core/ha-gateway";
 
 interface CardConfig {
   type: string;
@@ -105,44 +114,24 @@ export class LabelPrinterCard extends HTMLElement {
 
   
   private getServicePrefix(): string {
-    const services = (this._hass as any)?.services?.["esphome"] || {};
-    if ("ble_water_timer_gateway_print_bitmap" in services || "ble_water_timer_gateway_scan_printers" in services) {
-      return "ble_water_timer_gateway";
-    }
-    if (`${this.getServicePrefix()}_print_bitmap` in services || `${this.getServicePrefix()}_scan_printers` in services) {
-      return "ble_printer_gateway";
-    }
-    for (const s of Object.keys(services)) {
-      if (s.endsWith("_print_bitmap")) {
-        return s.replace("_print_bitmap", "");
-      }
-    }
-    return "ble_water_timer_gateway";
+    return resolveGatewayPrefix(this._hass as never);
   }
 
   private updateGatewayStatus() {
     if (!this._hass) return;
-    const ipEntity = this._hass.states["sensor.living_room_ble_water_timer_gateway_gateway_ip_address"] ||
-                     this._hass.states["sensor.ble_water_timer_gateway_gateway_ip_address"] ||
-                     this._hass.states["sensor.ble_thermal_printer_gateway_printer_gateway_ip"] ||
-                     this._hass.states["sensor.living_room_ble_water_timer_printer_gateway_gateway_ip_address"];
+    const ip = getGatewayIp(this._hass as never);
     const statusBadge = this.root.getElementById("gateway-badge");
-    if (statusBadge && ipEntity) {
-      statusBadge.innerHTML = `<span class="dot online"></span> Gateway ${ipEntity.state || "192.168.20.18"}`;
+    if (statusBadge && ip !== null) {
+      statusBadge.innerHTML = `<span class="dot online"></span> Gateway ${ip || "192.168.20.18"}`;
       statusBadge.className = "gateway-status online";
     }
   }
 
   private updateDiscoveredPrinters() {
     if (!this._hass) return;
-    const sensor = this._hass.states["sensor.living_room_ble_water_timer_printer_gateway_discovered_ble_printers"] ||
-                   this._hass.states["sensor.ble_water_timer_gateway_discovered_ble_printers"] ||
-                   this._hass.states["sensor.ble_thermal_printer_gateway_discovered_ble_printers"];
-    if (!sensor || !sensor.state) return;
-
-    try {
-      const printers = JSON.parse(sensor.state) as DiscoveredPrinterItem[];
-      if (!Array.isArray(printers)) return;
+    {
+      const printers: DiscoveredPrinterItem[] = getDiscoveredPrinters(this._hass as never);
+      if (printers.length === 0) return;
 
       const select = this.root.getElementById("printer-select") as HTMLSelectElement;
       if (!select) return;
@@ -165,17 +154,11 @@ export class LabelPrinterCard extends HTMLElement {
         select.appendChild(opt);
       });
 
-      if (!knownMacs.has("5E:55:09:26:72:D3")) {
+      for (const fallback of FALLBACK_PRINTERS) {
+        if (knownMacs.has(fallback.mac)) continue;
         const opt = document.createElement("option");
-        opt.value = "5E:55:09:26:72:D3";
-        opt.textContent = "Pristar P12 (5E:55:09:26:72:D3) [Offline]";
-        if (opt.value === currentVal) opt.selected = true;
-        select.appendChild(opt);
-      }
-      if (!knownMacs.has("03:0D:7A:D6:5E:B1")) {
-        const opt = document.createElement("option");
-        opt.value = "03:0D:7A:D6:5E:B1";
-        opt.textContent = "Pristar P15 (03:0D:7A:D6:5E:B1) [Offline]";
+        opt.value = fallback.mac;
+        opt.textContent = `${fallback.name} (${fallback.mac}) [Offline]`;
         if (opt.value === currentVal) opt.selected = true;
         select.appendChild(opt);
       }
@@ -188,8 +171,6 @@ export class LabelPrinterCard extends HTMLElement {
       if (select.value && select.value !== "CUSTOM") {
         this.selectedPrinter = select.value;
       }
-    } catch {
-      // ignore parse error if not JSON
     }
   }
   private render() {
@@ -1085,32 +1066,8 @@ export class LabelPrinterCard extends HTMLElement {
       if (!ctx) throw new Error("Could not acquire canvas 2D context");
 
       const imgData = ctx.getImageData(0, 0, canvasWidth, canvasHeight);
-      const colBytes: number[] = [];
-      for (let x = 0; x < canvasWidth; x++) {
-        for (let yGroup = canvasHeight - 8; yGroup >= 0; yGroup -= 8) {
-          let colByte = 0;
-          for (let bit = 0; bit < 8; bit++) {
-            const py = yGroup + bit;
-            if (py < canvasHeight) {
-              const pixelIdx = (py * canvasWidth + x) * 4;
-              const r = imgData.data[pixelIdx];
-              const g = imgData.data[pixelIdx + 1];
-              const b = imgData.data[pixelIdx + 2];
-              if ((r + g + b) / 3 < 128) {
-                colByte |= (1 << bit);
-              }
-            }
-          }
-          colBytes.push(colByte);
-        }
-      }
-
-      let binary = "";
-      const len = colBytes.length;
-      for (let i = 0; i < len; i++) {
-        binary += String.fromCharCode(colBytes[i]);
-      }
-      const b64Data = btoa(binary);
+      const pixels = thresholdRgba(imgData.data, canvasWidth, canvasHeight);
+      const b64Data = bytesToBase64(packGatewayColumns(pixels, canvasWidth, canvasHeight));
 
       await this._hass.callService("esphome", `${this.getServicePrefix()}_print_bitmap`, {
         bitmap_data: b64Data,

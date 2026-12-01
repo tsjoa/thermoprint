@@ -8,31 +8,9 @@ import "@fontsource/inter/700.css";
 import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
 import { App } from "./App.tsx";
-import { useEditorV2Store } from "./store/editor-store.ts";
+import { bootEditor } from "./boot.ts";
 
-// Apply saved UI scale before first paint
-{
-  const scale = useEditorV2Store.getState().uiScale;
-  if (scale !== 1) {
-    document.documentElement.style.setProperty("--ui-scale", String(scale));
-  }
-}
-
-// Hydrate editor from saved library on boot
-{
-  const lib = useEditorV2Store.getState().library;
-  const cur =
-    lib.labels.find((l) => l.id === lib.currentLabelId) ?? lib.labels[0];
-  if (cur) {
-    useEditorV2Store.setState({
-      currentLabelId: cur.id,
-      currentLabelName: cur.name,
-      currentLabelDirty: false,
-      elements: structuredClone(cur.elements),
-      label: { ...cur.label },
-    });
-  }
-}
+bootEditor();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

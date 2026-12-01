@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useEditorV2Store, type BaseElement } from "../store/editor-store.ts";
 import { makeId } from "./id.ts";
+import { reportPrintError } from "./print-error.ts";
 
 // Module-level print callback, set by Editor when it mounts
 let _printFn: ((copies: number) => Promise<boolean>) | null = null;
@@ -238,7 +239,11 @@ export function useKeyboardShortcuts() {
               if (sent) setTimeout(() => useEditorV2Store.getState().endPrint(), 400);
               else setTimeout(() => useEditorV2Store.getState().endPrint(), duration + 400);
             })
-            .catch(() => useEditorV2Store.getState().endPrint());
+            .catch((err) => {
+              console.error("Print failed:", err);
+              useEditorV2Store.getState().endPrint();
+              reportPrintError(err);
+            });
         } else {
           setTimeout(() => useEditorV2Store.getState().endPrint(), duration + 400);
         }

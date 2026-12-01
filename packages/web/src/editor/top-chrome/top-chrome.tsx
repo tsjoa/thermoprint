@@ -8,7 +8,9 @@ import {
   Grid3x3,
   Ruler,
   Heart,
+  Menu,
 } from "lucide-react";
+import { useHaStore } from "../../store/ha-store.ts";
 import { useEditorV2Store } from "../../store/editor-store.ts";
 import { PrintButton } from "./print-button.tsx";
 import { PrinterChip } from "./printer-chip.tsx";
@@ -18,6 +20,22 @@ import logoSvg from "../../assets/logo.svg";
 
 interface TopChromeProps {
   onPrint: (copies: number) => Promise<boolean>;
+}
+
+/** Opens Home Assistant's sidebar, which HA hides on narrow screens. */
+function HaMenuButton() {
+  const narrow = useHaStore((s) => s.narrow);
+  const toggleMenu = useHaStore((s) => s.toggleMenu);
+  if (!narrow || !toggleMenu) return null;
+  return (
+    <button
+      onClick={toggleMenu}
+      className="w-8 h-8 flex items-center justify-center rounded-md text-ink-300 hover:bg-ink-800 hover:text-ink-100 shrink-0"
+      title="Home Assistant menu"
+    >
+      <Menu size={18} />
+    </button>
+  );
 }
 
 export function TopChrome({ onPrint }: TopChromeProps) {
@@ -51,6 +69,7 @@ export function TopChrome({ onPrint }: TopChromeProps) {
       {/* Desktop: single row */}
       <div className="hidden md:flex h-16 items-center gap-3 px-4">
         <div className="flex items-center gap-2 pr-3 border-r border-white/5 h-8">
+          <HaMenuButton />
           <img src={logoSvg} alt="Thermoprint" className="w-7 h-7 shrink-0" />
           <FileChip />
         </div>
@@ -88,6 +107,7 @@ export function TopChrome({ onPrint }: TopChromeProps) {
       <div className="md:hidden">
         {/* Row 1: logo, file, spacer, bluetooth, print */}
         <div className="flex items-center gap-1.5 h-11 px-2">
+          <HaMenuButton />
           <img src={logoSvg} alt="Thermoprint" className="w-6 h-6 shrink-0" />
           <FileChip />
           <div className="flex-1" />
