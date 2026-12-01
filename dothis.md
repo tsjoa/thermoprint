@@ -193,9 +193,11 @@ You can advance the paper to the next gap or trigger a test label without typing
 
 ---
 
-## 7. Direct USB Printing (Pristar / Marklife P12)
+## 7. Direct USB Printing (Pristar / Marklife P12, and P15 with patched firmware)
 
-The **P12** features a native USB Printer Class interface (`09c7:0011`, `/dev/usb/lp*`) and can be steered directly via USB:
+The **P12** features a native USB Printer Class interface (`09c7:0011`, `/dev/usb/lp*`) and can be steered directly via USB.
+
+The **P15** (`09c7:00d1`) prints over USB once the patched firmware is flashed (see [docs/p15-usb-firmware.md](docs/p15-usb-firmware.md)). The print commands below (B and C) are the same for both; the `--info` query (A) only works on the P12, because the P15 never answers over USB.
 
 ### A. Query Printer Information & Battery
 ```bash

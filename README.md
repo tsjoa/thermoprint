@@ -63,6 +63,13 @@ Open the web UI and select **Local** in the printer panel.
 **Option 3: Use the ESP32-C3 Wi-Fi BLE Gateway (ESPHome)**
 No Linux Bluetooth setup required. Deploy our custom ESPHome firmware to stream labels over Wi-Fi (Raw TCP Port 9100) or Home Assistant native API with on-demand connection and auto-disconnect.
 *(See [firmware/esp32_printer_gateway/README.md](firmware/esp32_printer_gateway/README.md))*.
+
+**Option 4: Print over the USB cable**
+No Bluetooth at all. The P12 does this out of the box. The P15 needs a patched firmware flashed once (over BLE); after that the same commands work.
+```bash
+uv run thermoprint label --usb "hello"
+```
+*(See [docs/p15-usb-firmware.md](docs/p15-usb-firmware.md))*.
 ---
 
 ## 🪟 Windows (Python CLI)

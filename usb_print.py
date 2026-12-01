@@ -3,6 +3,11 @@
 Thermoprint USB Print Utility
 Prints labels directly to Marklife / Pristar P12 / P15 and YC3121-based thermal printers via USB.
 Supports both Linux kernel usblp (/dev/usb/lp*) devices and PyUSB (raw bulk transfers).
+
+P12 (09c7:0011) prints over USB out of the box.
+P15 (09c7:00d1, YC3121) prints over USB only with the patched firmware described in
+docs/p15-usb-firmware.md. With factory firmware it accepts the data and prints nothing.
+The P15 never sends anything back over USB, so --info cannot query it.
 """
 
 import argparse
@@ -168,6 +173,12 @@ def find_usb_printer(timeout: float = 0.0) -> Optional[USBPrinterDevice]:
 def query_printer_info(printer: USBPrinterDevice) -> Dict[str, str]:
     """Queries model, firmware version, and battery percentage from the printer."""
     info = {"model": "Unknown", "firmware": "Unknown", "battery": "Unknown", "status": "Ready"}
+    if getattr(printer, "is_p15", False):
+        # The P15 (YC3121) has no USB reply path, even with the USB-printing firmware.
+        # Don't send the query bytes: they would only sit in its print queue.
+        info["model"] = "P15"
+        info["status"] = "Unknown (the P15 does not answer queries over USB; use Bluetooth for status/battery)"
+        return info
     lp_path = getattr(printer, "lp_path", None)
     if lp_path and os.path.exists(lp_path):
         try:
@@ -270,7 +281,9 @@ def send_usb_data(
 
                 for i in range(0, len(data), chunk_size):
                     chunk = data[i:i + chunk_size]
-                    pydev.write(ep_out, chunk, timeout=3000)
+                    # Generous timeout: a P15 on the USB firmware stops accepting packets
+                    # while its buffer is full, for several seconds on long batches.
+                    pydev.write(ep_out, chunk, timeout=30000)
                     if delay > 0:
                         time.sleep(delay)
                 return True
@@ -386,12 +399,11 @@ def print_usb_label(
     print(f"Found USB printer: {printer}")
 
     if printer.is_p15:
-        print("WARNING: Detected Pristar / Marklife P15 (09c7:00d1 / YICHIP YC3121).", file=sys.stderr)
-        print("Note: The P15 factory firmware leaves the USB descriptor open but does NOT route USB data", file=sys.stderr)
-        print("to the thermal printhead. USB printing is non-functional on P15 without a firmware update.", file=sys.stderr)
-        print("Please use Bluetooth Low Energy (cli.py label -a <MAC>) or the ESP32-C3 Wi-Fi Gateway instead.\n", file=sys.stderr)
+        print("Note: P15 (09c7:00d1 / YC3121) prints over USB only with the patched firmware "
+              "(see docs/p15-usb-firmware.md).", file=sys.stderr)
+        print("      With factory firmware the job is accepted but nothing prints.\n", file=sys.stderr)
     info = query_printer_info(printer)
-    if info.get("model") != "Unknown":
+    if info.get("model") != "Unknown" and not printer.is_p15:
         print(f"Device Info: Model={info['model']}, Firmware={info['firmware']}, Battery={info['battery']}, Status={info['status']}")
 
     # Generate label image
