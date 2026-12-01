@@ -11,17 +11,16 @@ on 2026-12-01, including `usb_print.py` and `cli.py label --usb` from this repo.
 
 ## Where the firmware is
 
-The firmware image, the flasher, the build script and the step-by-step flashing guide are in
-the separate `local_p12_usb_driver` project, not in this repo:
+Everything needed is in [`firmware/p15_usb/`](../firmware/p15_usb/):
 
-| File there | Purpose |
+| File | Purpose |
 |---|---|
-| `FLASHING.md` | How to check a printer is compatible, flash it, and recover |
+| `README.md` | Step by step: check a printer is compatible, flash it, recover |
 | `flash_p15.py` | Flasher (Bluetooth LE, same update procedure as the Marklife app) |
-| `firmware/P15_APP_V1.0.23_usbpatch_v4.bin` | The patched image (vendor V1.0.23 plus the USB patch) |
-| `firmware/P15_APP_V1.0.23_stock.bin` | Unmodified vendor image, for recovery |
-| `firmware/build_usbpatch_v4.py` | Rebuilds the patched image from the stock one; documents the patch |
-| `p12print.py` | Minimal stand-alone USB print tool (ImageMagick only) |
+| `P15_APP_V1.0.23_usbpatch_v4.bin` | The patched image (vendor V1.0.23 plus the USB patch) |
+| `P15_APP_V1.0.23_stock.bin` | Unmodified vendor image, for recovery |
+| `build_usbpatch_v4.py` | Rebuilds the patched image from the stock one; documents the patch |
+| `test_usbpatch_emu.py` | Emulator test of the patched print pipeline |
 
 In short: the flash goes over Bluetooth LE and takes about 30 seconds, and the printer must be
 hard power-cycled afterwards. Only printers that report model `P15` with a `B1.x` bootloader
